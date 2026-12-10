@@ -111,7 +111,9 @@ namespace CleanC
         public string Description;
         public bool DefaultChecked;
         public bool IsRecycleBin;
+        public string RecycleRoot;
         public bool NeedsAdmin;
+        public bool ShallowPatternScan;
         public List<string> Directories = new List<string>();
         public List<string> FilePatterns = new List<string>();
         public long ScannedBytes;
@@ -139,13 +141,48 @@ namespace CleanC
             catch { return false; }
         }
 
-        public static List<CleanTarget> BuildTargets()
+        public static List<DriveInfo> GetAvailableDrives()
+        {
+            var list = new List<DriveInfo>();
+            try
+            {
+                foreach (var d in DriveInfo.GetDrives())
+                {
+                    if (!d.IsReady) continue;
+                    if (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable)
+                    {
+                        list.Add(d);
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static string GetSystemDriveRoot()
+        {
+            try { return Path.GetPathRoot(Environment.SystemDirectory); }
+            catch { return "C:\\"; }
+        }
+
+        public static List<CleanTarget> BuildTargetsForDrive(string driveRoot)
+        {
+            string sysRoot = GetSystemDriveRoot();
+            if (string.Equals(driveRoot, sysRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                return BuildSystemDriveTargets(driveRoot);
+            }
+            return BuildSecondaryDriveTargets(driveRoot);
+        }
+
+        private static List<CleanTarget> BuildSystemDriveTargets(string driveRoot)
         {
             string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             string progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
             string userTemp = Path.GetTempPath();
+            string letter = driveRoot.TrimEnd('\\');
 
             var targets = new List<CleanTarget>();
 
@@ -161,7 +198,7 @@ namespace CleanC
             var tWinTemp = new CleanTarget
             {
                 Name = "Windows Temp",
-                Description = "C:\\Windows\\Temp (butuh Admin untuk akses penuh)",
+                Description = Path.Combine(winDir, "Temp") + " (butuh Admin untuk akses penuh)",
                 DefaultChecked = true,
                 NeedsAdmin = true
             };
@@ -170,10 +207,11 @@ namespace CleanC
 
             targets.Add(new CleanTarget
             {
-                Name = "Recycle Bin (Drive C)",
-                Description = "Kosongkan tempat sampah Windows",
+                Name = "Recycle Bin (" + letter + ")",
+                Description = "Kosongkan tempat sampah di drive " + letter,
                 DefaultChecked = true,
-                IsRecycleBin = true
+                IsRecycleBin = true,
+                RecycleRoot = driveRoot
             });
 
             // Browser targets are restricted to cache directories so cookies, logins, and bookmarks stay intact.
@@ -318,6 +356,73 @@ namespace CleanC
             return targets;
         }
 
+        private static List<CleanTarget> BuildSecondaryDriveTargets(string driveRoot)
+        {
+            string letter = driveRoot.TrimEnd('\\');
+            var targets = new List<CleanTarget>();
+
+            targets.Add(new CleanTarget
+            {
+                Name = "Recycle Bin (" + letter + ")",
+                Description = "Kosongkan tempat sampah khusus di drive " + letter,
+                DefaultChecked = true,
+                IsRecycleBin = true,
+                RecycleRoot = driveRoot
+            });
+
+            var tTemp = new CleanTarget
+            {
+                Name = "Folder Temp & Cache (" + letter + ")",
+                Description = letter + "\\Temp, " + letter + "\\tmp, " + letter + "\\Cache, " + letter + "\\.cache",
+                DefaultChecked = true
+            };
+            tTemp.Directories.Add(Path.Combine(driveRoot, "Temp"));
+            tTemp.Directories.Add(Path.Combine(driveRoot, "tmp"));
+            tTemp.Directories.Add(Path.Combine(driveRoot, "Cache"));
+            tTemp.Directories.Add(Path.Combine(driveRoot, ".cache"));
+            targets.Add(tTemp);
+
+            var tMedia = new CleanTarget
+            {
+                Name = "Media & Video Scratch Cache",
+                Description = "Adobe Media Cache, DaVinci CacheClip, dan CapCut Cache di " + letter,
+                DefaultChecked = true
+            };
+            tMedia.Directories.Add(Path.Combine(driveRoot, "Media Cache"));
+            tMedia.Directories.Add(Path.Combine(driveRoot, "Media Cache Files"));
+            tMedia.Directories.Add(Path.Combine(driveRoot, @"Adobe\Common\Media Cache Files"));
+            tMedia.Directories.Add(Path.Combine(driveRoot, @"Adobe\Common\Media Cache"));
+            tMedia.Directories.Add(Path.Combine(driveRoot, "CacheClip"));
+            tMedia.Directories.Add(Path.Combine(driveRoot, @"CapCut\Cache"));
+            targets.Add(tMedia);
+
+            var tGame = new CleanTarget
+            {
+                Name = "Game & Launcher Shader Cache",
+                Description = "Steam shadercache, httpcache, dan log launcher di " + letter,
+                DefaultChecked = true
+            };
+            tGame.Directories.Add(Path.Combine(driveRoot, @"SteamLibrary\steamapps\shadercache"));
+            tGame.Directories.Add(Path.Combine(driveRoot, @"Steam\steamapps\shadercache"));
+            tGame.Directories.Add(Path.Combine(driveRoot, @"Steam\appcache\httpcache"));
+            tGame.Directories.Add(Path.Combine(driveRoot, @"Games\Steam\steamapps\shadercache"));
+            targets.Add(tGame);
+
+            var tJunk = new CleanTarget
+            {
+                Name = "File Sampah Explorer (Thumbs.db, .DS_Store, *.tmp)",
+                Description = "File thumbnail tersembunyi dan sisa .tmp di folder " + letter + " (maks 3 tingkat)",
+                DefaultChecked = true,
+                ShallowPatternScan = true
+            };
+            tJunk.FilePatterns.Add(driveRoot + "|Thumbs.db");
+            tJunk.FilePatterns.Add(driveRoot + "|.DS_Store");
+            tJunk.FilePatterns.Add(driveRoot + "|*.tmp");
+            targets.Add(tJunk);
+
+            return targets;
+        }
+
         // Skip symlinks and junctions so traversal never escapes into user or system directories.
         private static bool IsReparsePoint(string path)
         {
@@ -326,6 +431,18 @@ namespace CleanC
                 return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
             }
             catch { return true; }
+        }
+
+        private static bool IsSystemSkipFolder(string dirPath)
+        {
+            string name = Path.GetFileName(dirPath);
+            if (string.IsNullOrEmpty(name)) return false;
+            return name.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("Windows", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("Program Files", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("Program Files (x86)", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("WindowsApps", StringComparison.OrdinalIgnoreCase);
         }
 
         public static void ScanTarget(CleanTarget target)
@@ -339,7 +456,8 @@ namespace CleanC
                 {
                     var info = new NativeMethods.SHQUERYRBINFO();
                     info.cbSize = Marshal.SizeOf(typeof(NativeMethods.SHQUERYRBINFO));
-                    if (NativeMethods.SHQueryRecycleBin("C:\\", ref info) == 0)
+                    string root = string.IsNullOrEmpty(target.RecycleRoot) ? "C:\\" : target.RecycleRoot;
+                    if (NativeMethods.SHQueryRecycleBin(root, ref info) == 0)
                     {
                         bytes = info.i64Size;
                         files = (int)Math.Min(int.MaxValue, info.i64NumItems);
@@ -361,23 +479,58 @@ namespace CleanC
             {
                 var parts = pat.Split('|');
                 if (parts.Length != 2 || !Directory.Exists(parts[0])) continue;
-                try
+                if (target.ShallowPatternScan)
                 {
-                    foreach (var f in Directory.GetFiles(parts[0], parts[1]))
-                    {
-                        try
-                        {
-                            bytes += new FileInfo(f).Length;
-                            files++;
-                        }
-                        catch { }
-                    }
+                    ScanPatternShallow(parts[0], parts[1], 0, 3, ref bytes, ref files);
                 }
-                catch { }
+                else
+                {
+                    try
+                    {
+                        foreach (var f in Directory.GetFiles(parts[0], parts[1]))
+                        {
+                            try
+                            {
+                                bytes += new FileInfo(f).Length;
+                                files++;
+                            }
+                            catch { }
+                        }
+                    }
+                    catch { }
+                }
             }
 
             target.ScannedBytes = bytes;
             target.ScannedFiles = files;
+        }
+
+        private static void ScanPatternShallow(string dir, string pattern, int depth, int maxDepth, ref long bytes, ref int files)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(dir, pattern))
+                {
+                    try
+                    {
+                        bytes += new FileInfo(f).Length;
+                        files++;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            if (depth >= maxDepth) return;
+            try
+            {
+                foreach (var sub in Directory.GetDirectories(dir))
+                {
+                    if (IsReparsePoint(sub) || IsSystemSkipFolder(sub)) continue;
+                    ScanPatternShallow(sub, pattern, depth + 1, maxDepth, ref bytes, ref files);
+                }
+            }
+            catch { }
         }
 
         private static void ScanDirRecursive(string dir, ref long bytes, ref int files)
@@ -417,9 +570,10 @@ namespace CleanC
                 int beforeFiles = target.ScannedFiles;
                 try
                 {
+                    string root = string.IsNullOrEmpty(target.RecycleRoot) ? "C:\\" : target.RecycleRoot;
                     uint hr = NativeMethods.SHEmptyRecycleBin(
                         IntPtr.Zero,
-                        "C:\\",
+                        root,
                         NativeMethods.SHERB_NOCONFIRMATION |
                         NativeMethods.SHERB_NOPROGRESSUI |
                         NativeMethods.SHERB_NOSOUND);
@@ -443,17 +597,47 @@ namespace CleanC
             {
                 var parts = pat.Split('|');
                 if (parts.Length != 2 || !Directory.Exists(parts[0])) continue;
-                try
+                if (target.ShallowPatternScan)
                 {
-                    foreach (var f in Directory.GetFiles(parts[0], parts[1]))
-                    {
-                        TryDeleteFile(f, res);
-                    }
+                    CleanPatternShallow(parts[0], parts[1], 0, 3, res);
                 }
-                catch { }
+                else
+                {
+                    try
+                    {
+                        foreach (var f in Directory.GetFiles(parts[0], parts[1]))
+                        {
+                            TryDeleteFile(f, res);
+                        }
+                    }
+                    catch { }
+                }
             }
 
             return res;
+        }
+
+        private static void CleanPatternShallow(string dir, string pattern, int depth, int maxDepth, CleanResult res)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(dir, pattern))
+                {
+                    TryDeleteFile(f, res);
+                }
+            }
+            catch { }
+
+            if (depth >= maxDepth) return;
+            try
+            {
+                foreach (var sub in Directory.GetDirectories(dir))
+                {
+                    if (IsReparsePoint(sub) || IsSystemSkipFolder(sub)) continue;
+                    CleanPatternShallow(sub, pattern, depth + 1, maxDepth, res);
+                }
+            }
+            catch { }
         }
 
         private static void CleanDirContents(string dir, bool removeSelf, CleanResult res)
@@ -541,8 +725,7 @@ namespace CleanC
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             int barH = 12;
-            int barY = 0;
-            var trackRect = new Rectangle(0, barY, Math.Max(1, Width - 1), barH);
+            var trackRect = new Rectangle(0, 0, Math.Max(1, Width - 1), barH);
 
             using (var trackPath = RoundedRect(trackRect, 6))
             using (var trackBrush = new SolidBrush(Theme.TrackBg))
@@ -565,13 +748,13 @@ namespace CleanC
                     if (solidPx > 0)
                     {
                         using (var b = new SolidBrush(usedColor))
-                            g.FillRectangle(b, 0, barY, solidPx, barH);
+                            g.FillRectangle(b, 0, 0, solidPx, barH);
                     }
                     if (usedPx > solidPx)
                     {
                         int recW = Math.Max(3, usedPx - solidPx);
                         using (var b = new SolidBrush(Theme.Accent))
-                            g.FillRectangle(b, solidPx, barY, recW, barH);
+                            g.FillRectangle(b, solidPx, 0, recW, barH);
                     }
                     g.ResetClip();
                 }
@@ -588,6 +771,46 @@ namespace CleanC
             path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
+        }
+    }
+
+    public class ThinProgressControl : Control
+    {
+        private int _maximum = 100;
+        private int _value;
+        public ThemePalette Theme;
+
+        public int Maximum
+        {
+            get { return _maximum; }
+            set { _maximum = Math.Max(1, value); Invalidate(); }
+        }
+
+        public int Value
+        {
+            get { return _value; }
+            set { _value = Math.Max(0, Math.Min(_maximum, value)); Invalidate(); }
+        }
+
+        public ThinProgressControl()
+        {
+            DoubleBuffered = true;
+            Height = 4;
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (Theme == null) return;
+            using (var tb = new SolidBrush(Theme.TrackBg))
+                e.Graphics.FillRectangle(tb, ClientRectangle);
+            if (_value > 0 && _maximum > 0)
+            {
+                int w = (int)Math.Round(Width * ((double)_value / _maximum));
+                using (var fb = new SolidBrush(Theme.Accent))
+                    e.Graphics.FillRectangle(fb, 0, 0, Math.Max(2, w), Height);
+            }
         }
     }
 
@@ -777,50 +1000,13 @@ namespace CleanC
         }
     }
 
-    public class ThinProgressControl : Control
-    {
-        private int _maximum = 100;
-        private int _value;
-        public ThemePalette Theme;
-
-        public int Maximum
-        {
-            get { return _maximum; }
-            set { _maximum = Math.Max(1, value); Invalidate(); }
-        }
-
-        public int Value
-        {
-            get { return _value; }
-            set { _value = Math.Max(0, Math.Min(_maximum, value)); Invalidate(); }
-        }
-
-        public ThinProgressControl()
-        {
-            DoubleBuffered = true;
-            Height = 4;
-            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            if (Theme == null) return;
-            using (var tb = new SolidBrush(Theme.TrackBg))
-                e.Graphics.FillRectangle(tb, ClientRectangle);
-            if (_value > 0 && _maximum > 0)
-            {
-                int w = (int)Math.Round(Width * ((double)_value / _maximum));
-                using (var fb = new SolidBrush(Theme.Accent))
-                    e.Graphics.FillRectangle(fb, 0, 0, Math.Max(2, w), Height);
-            }
-        }
-    }
-
     public class MainForm : Form
     {
         private ThemePalette _theme = ThemePalette.Dark();
-        private List<CleanTarget> _targets;
+        private List<DriveInfo> _drives = new List<DriveInfo>();
+        private string _activeDriveRoot;
+        private List<Button> _driveButtons = new List<Button>();
+        private List<CleanTarget> _targets = new List<CleanTarget>();
         private List<TargetRowControl> _rows = new List<TargetRowControl>();
 
         private Panel _topBar;
@@ -829,6 +1015,9 @@ namespace CleanC
         private Button _btnRefresh;
         private Button _btnTheme;
         private Button _btnAdmin;
+
+        private Panel _driveBar;
+        private FlowLayoutPanel _driveFlow;
 
         private Panel _heroPanel;
         private Label _lblFreeHero;
@@ -843,6 +1032,7 @@ namespace CleanC
         private Button _btnSelectAll;
         private Button _btnSelectDefault;
         private Panel _listScroll;
+        private Panel _rowHost;
         private Label _lblStateBanner;
 
         private Panel _footer;
@@ -856,9 +1046,9 @@ namespace CleanC
 
         public MainForm()
         {
-            Text = "CleanC | Disk C Cache Cleaner";
-            Size = new Size(680, 780);
-            MinimumSize = new Size(620, 680);
+            Text = "CleanC | Portable Disk Cache Cleaner";
+            Size = new Size(690, 810);
+            MinimumSize = new Size(620, 700);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9.5f);
             KeyPreview = true;
@@ -866,8 +1056,12 @@ namespace CleanC
 
             try { Icon = Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location); } catch { }
 
-            _targets = CleanerEngine.BuildTargets();
+            _drives = CleanerEngine.GetAvailableDrives();
+            _activeDriveRoot = _drives.Count > 0 ? _drives[0].Name : CleanerEngine.GetSystemDriveRoot();
+
             BuildUI();
+            RebuildDriveButtons();
+            RebuildTargetRows();
             ApplyTheme();
             UpdateDriveTelemetry();
 
@@ -890,7 +1084,7 @@ namespace CleanC
             _topBar = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 64,
+                Height = 62,
                 Padding = new Padding(20, 0, 20, 0)
             };
             _topBar.Paint += (s, e) =>
@@ -902,7 +1096,7 @@ namespace CleanC
             var pic = new PictureBox
             {
                 Size = new Size(34, 34),
-                Location = new Point(20, 15),
+                Location = new Point(20, 14),
                 SizeMode = PictureBoxSizeMode.Zoom,
                 BackColor = Color.Transparent
             };
@@ -913,32 +1107,32 @@ namespace CleanC
                 Text = "CleanC",
                 Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(62, 11)
+                Location = new Point(62, 10)
             };
             _lblSub = new Label
             {
-                Text = "Portable Disk C Cleaner",
+                Text = "Portable Multi-Disk Safe Cleaner",
                 Font = new Font("Segoe UI", 8.2f),
                 AutoSize = true,
-                Location = new Point(63, 35)
+                Location = new Point(63, 34)
             };
 
             _btnRefresh = MakeToolbarButton("Refresh (F5)", 108);
             _btnRefresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnRefresh.Location = new Point(_topBar.Width - 368, 16);
-            _btnRefresh.Click += async (s, e) => await RunScanAsync();
-            _tip.SetToolTip(_btnRefresh, "Scan ulang cache dan kapasitas Disk C (F5 atau Ctrl+R)");
+            _btnRefresh.Location = new Point(_topBar.Width - 368, 15);
+            _btnRefresh.Click += async (s, e) => await RefreshAllAsync();
+            _tip.SetToolTip(_btnRefresh, "Scan ulang drive, cache, dan kapasitas disk (F5 atau Ctrl+R)");
 
             _btnTheme = MakeToolbarButton("Tema: Terang", 104);
             _btnTheme.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnTheme.Location = new Point(_topBar.Width - 252, 16);
+            _btnTheme.Location = new Point(_topBar.Width - 252, 15);
             _btnTheme.Click += (s, e) => ToggleTheme();
             _tip.SetToolTip(_btnTheme, "Ubah tampilan antara mode Gelap dan Terang");
 
             bool isAdmin = CleanerEngine.IsAdmin();
             _btnAdmin = MakeToolbarButton(isAdmin ? "Admin Aktif" : "Mode Admin", 120);
             _btnAdmin.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnAdmin.Location = new Point(_topBar.Width - 140, 16);
+            _btnAdmin.Location = new Point(_topBar.Width - 140, 15);
             _btnAdmin.Enabled = !isAdmin;
             _btnAdmin.Cursor = isAdmin ? Cursors.Default : Cursors.Hand;
             _btnAdmin.Click += (s, e) => RestartAsAdmin();
@@ -954,11 +1148,34 @@ namespace CleanC
             _topBar.Controls.Add(_btnAdmin);
             Controls.Add(_topBar);
 
+            _driveBar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 44,
+                Padding = new Padding(18, 6, 18, 6)
+            };
+            _driveBar.Paint += (s, e) =>
+            {
+                using (var p = new Pen(_theme.Border))
+                    e.Graphics.DrawLine(p, 0, _driveBar.Height - 1, _driveBar.Width, _driveBar.Height - 1);
+            };
+
+            _driveFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                AutoScroll = false
+            };
+            _driveBar.Controls.Add(_driveFlow);
+            Controls.Add(_driveBar);
+            Controls.SetChildIndex(_driveBar, 0);
+
             _heroPanel = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 130,
-                Padding = new Padding(20, 16, 20, 14)
+                Height = 128,
+                Padding = new Padding(20, 14, 20, 12)
             };
             _heroPanel.Paint += (s, e) =>
             {
@@ -968,10 +1185,10 @@ namespace CleanC
 
             _lblFreeHero = new Label
             {
-                Text = "Disk C: Memuat...",
+                Text = "Memuat...",
                 Font = new Font("Segoe UI", 17f, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(20, 14)
+                Location = new Point(20, 12)
             };
 
             _lblDriveMeta = new Label
@@ -979,7 +1196,7 @@ namespace CleanC
                 Text = "Menghitung kapasitas drive...",
                 Font = new Font("Segoe UI", 8.8f),
                 AutoSize = true,
-                Location = new Point(21, 46)
+                Location = new Point(21, 44)
             };
 
             _lblReclaimTitle = new Label
@@ -990,7 +1207,7 @@ namespace CleanC
                 TextAlign = ContentAlignment.MiddleRight,
                 Size = new Size(180, 18),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Location = new Point(_heroPanel.Width - 200, 16)
+                Location = new Point(_heroPanel.Width - 200, 14)
             };
 
             _lblReclaimValue = new Label
@@ -1001,12 +1218,12 @@ namespace CleanC
                 TextAlign = ContentAlignment.MiddleRight,
                 Size = new Size(180, 28),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Location = new Point(_heroPanel.Width - 200, 35)
+                Location = new Point(_heroPanel.Width - 200, 33)
             };
 
             _meter = new StorageMeterControl
             {
-                Location = new Point(20, 78),
+                Location = new Point(20, 76),
                 Size = new Size(_heroPanel.Width - 40, 14),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
@@ -1016,7 +1233,7 @@ namespace CleanC
                 Text = "Abu: Terpakai   |   Hijau: Cache terpilih   |   Kosong: Ruang tersedia",
                 Font = new Font("Segoe UI", 8f),
                 AutoSize = true,
-                Location = new Point(20, 99)
+                Location = new Point(20, 97)
             };
 
             _heroPanel.Controls.Add(_lblFreeHero);
@@ -1066,7 +1283,7 @@ namespace CleanC
             _footer = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 166
+                Height = 164
             };
             _footer.Paint += (s, e) =>
             {
@@ -1084,7 +1301,7 @@ namespace CleanC
             _btnClean = new Button
             {
                 Text = "Bersihkan Terpilih",
-                Location = new Point(20, 26),
+                Location = new Point(20, 24),
                 Size = new Size(_footer.Width - 40, 44),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 FlatStyle = FlatStyle.Flat,
@@ -1099,7 +1316,7 @@ namespace CleanC
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                Location = new Point(20, 80),
+                Location = new Point(20, 78),
                 Size = new Size(_footer.Width - 40, 72),
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
                 BorderStyle = BorderStyle.FixedSingle,
@@ -1128,11 +1345,71 @@ namespace CleanC
                 Visible = false
             };
 
-            var rowHost = new Panel
+            _rowHost = new Panel
             {
                 Dock = DockStyle.Top,
                 AutoSize = true
             };
+
+            _listScroll.Controls.Add(_rowHost);
+            _listScroll.Controls.Add(_lblStateBanner);
+            Controls.Add(_listScroll);
+            Controls.SetChildIndex(_listScroll, 0);
+        }
+
+        private void RebuildDriveButtons()
+        {
+            _driveFlow.Controls.Clear();
+            _driveButtons.Clear();
+
+            string sysRoot = CleanerEngine.GetSystemDriveRoot();
+            foreach (var d in _drives)
+            {
+                string root = d.Name;
+                string letter = root.TrimEnd('\\');
+                string label = string.Equals(root, sysRoot, StringComparison.OrdinalIgnoreCase)
+                    ? "Disk " + letter + " (OS)"
+                    : "Disk " + letter;
+
+                var btn = new Button
+                {
+                    Text = label,
+                    Tag = root,
+                    AutoSize = true,
+                    MinimumSize = new Size(86, 30),
+                    Height = 30,
+                    Padding = new Padding(8, 0, 8, 0),
+                    Margin = new Padding(0, 0, 8, 0),
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI Semibold", 8.5f),
+                    Cursor = Cursors.Hand
+                };
+                btn.FlatAppearance.BorderSize = 1;
+                btn.Click += async (s, e) => await SelectDriveAsync(root);
+                _driveFlow.Controls.Add(btn);
+                _driveButtons.Add(btn);
+            }
+            StyleDriveButtons();
+        }
+
+        private void StyleDriveButtons()
+        {
+            foreach (var btn in _driveButtons)
+            {
+                bool active = string.Equals(btn.Tag as string, _activeDriveRoot, StringComparison.OrdinalIgnoreCase);
+                btn.BackColor = active ? _theme.Accent : _theme.Surface;
+                btn.ForeColor = active ? _theme.AccentText : _theme.TextPrimary;
+                btn.FlatAppearance.BorderColor = active ? _theme.Accent : _theme.Border;
+                btn.FlatAppearance.MouseOverBackColor = active ? _theme.AccentHover : _theme.SurfaceHover;
+            }
+        }
+
+        private void RebuildTargetRows()
+        {
+            _targets = CleanerEngine.BuildTargetsForDrive(_activeDriveRoot);
+            _rowHost.SuspendLayout();
+            _rowHost.Controls.Clear();
+            _rows.Clear();
 
             for (int i = _targets.Count - 1; i >= 0; i--)
             {
@@ -1141,14 +1418,38 @@ namespace CleanC
                     Dock = DockStyle.Top
                 };
                 row.CheckedChanged += (s, e) => UpdateSelectionSummary();
-                rowHost.Controls.Add(row);
+                _rowHost.Controls.Add(row);
                 _rows.Insert(0, row);
             }
+            _rowHost.ResumeLayout(true);
 
-            _listScroll.Controls.Add(rowHost);
-            _listScroll.Controls.Add(_lblStateBanner);
-            Controls.Add(_listScroll);
-            Controls.SetChildIndex(_listScroll, 0);
+            string letter = _activeDriveRoot.TrimEnd('\\');
+            _lblSectionTitle.Text = "Kategori Cache Aman (" + letter + ")";
+        }
+
+        private async Task SelectDriveAsync(string driveRoot)
+        {
+            if (_busy) return;
+            if (string.Equals(_activeDriveRoot, driveRoot, StringComparison.OrdinalIgnoreCase)) return;
+
+            _activeDriveRoot = driveRoot;
+            StyleDriveButtons();
+            RebuildTargetRows();
+            UpdateDriveTelemetry();
+            await RunScanAsync();
+        }
+
+        private async Task RefreshAllAsync()
+        {
+            if (_busy) return;
+            _drives = CleanerEngine.GetAvailableDrives();
+            if (!_drives.Any(d => string.Equals(d.Name, _activeDriveRoot, StringComparison.OrdinalIgnoreCase)) && _drives.Count > 0)
+            {
+                _activeDriveRoot = _drives[0].Name;
+            }
+            RebuildDriveButtons();
+            RebuildTargetRows();
+            await RunScanAsync();
         }
 
         private Button MakeToolbarButton(string text, int width)
@@ -1207,6 +1508,10 @@ namespace CleanC
             _btnTheme.Text = _theme.IsDark ? "Tema: Terang" : "Tema: Gelap";
             StyleToolbarButton(_btnTheme, false);
             StyleToolbarButton(_btnAdmin, CleanerEngine.IsAdmin());
+
+            _driveBar.BackColor = _theme.Canvas;
+            _driveFlow.BackColor = _theme.Canvas;
+            StyleDriveButtons();
 
             _heroPanel.BackColor = _theme.Surface;
             _lblFreeHero.ForeColor = _theme.TextPrimary;
@@ -1285,9 +1590,10 @@ namespace CleanC
 
         private void UpdateDriveTelemetry()
         {
+            string letter = _activeDriveRoot.TrimEnd('\\');
             try
             {
-                var di = new DriveInfo("C");
+                var di = new DriveInfo(_activeDriveRoot);
                 long total = di.TotalSize;
                 long free = di.AvailableFreeSpace;
                 long used = total - free;
@@ -1295,8 +1601,10 @@ namespace CleanC
 
                 _driveError = false;
                 _lblFreeHero.Text = CleanerEngine.FormatBytes(free) + " Bebas";
+                string vol = string.IsNullOrWhiteSpace(di.VolumeLabel) ? "" : " (" + di.VolumeLabel + ")";
                 _lblDriveMeta.Text = string.Format(
-                    "Disk C: {0} terpakai dari {1} ({2:0.0}%)",
+                    "Disk {0}{1}: {2} terpakai dari {3} ({4:0.0}%)",
+                    letter, vol,
                     CleanerEngine.FormatBytes(used),
                     CleanerEngine.FormatBytes(total),
                     pct);
@@ -1308,7 +1616,7 @@ namespace CleanC
             catch
             {
                 _driveError = true;
-                _lblFreeHero.Text = "Disk C tidak terbaca";
+                _lblFreeHero.Text = "Disk " + letter + " tidak terbaca";
                 _lblDriveMeta.Text = "Tekan Refresh (F5) untuk mencoba membaca kapasitas lagi.";
             }
         }
@@ -1341,9 +1649,10 @@ namespace CleanC
 
             if (!_busy)
             {
+                string letter = _activeDriveRoot.TrimEnd('\\');
                 _btnClean.Text = selectedCount == 0
                     ? "Pilih kategori untuk dibersihkan"
-                    : "Bersihkan Terpilih (" + CleanerEngine.FormatBytes(selectedBytes) + ")";
+                    : "Bersihkan " + letter + " (" + CleanerEngine.FormatBytes(selectedBytes) + ")";
                 _btnClean.Enabled = selectedCount > 0;
                 _btnClean.Cursor = selectedCount > 0 ? Cursors.Hand : Cursors.Default;
             }
@@ -1358,6 +1667,11 @@ namespace CleanC
             _btnClean.Cursor = busy ? Cursors.Default : Cursors.Hand;
             _btnSelectAll.Enabled = !busy;
             _btnSelectDefault.Enabled = !busy;
+            foreach (var db in _driveButtons)
+            {
+                db.Enabled = !busy;
+                db.Cursor = busy ? Cursors.Default : Cursors.Hand;
+            }
             foreach (var r in _rows) r.Enabled = !busy;
 
             if (!string.IsNullOrEmpty(statusText))
@@ -1374,9 +1688,10 @@ namespace CleanC
         private async Task RunScanAsync()
         {
             if (_busy) return;
-            SetBusy(true, "Memindai folder cache aman di Disk C...");
+            string letter = _activeDriveRoot.TrimEnd('\\');
+            SetBusy(true, "Memindai folder cache aman di Disk " + letter + "...");
             _progress.Value = 0;
-            _progress.Maximum = _targets.Count;
+            _progress.Maximum = Math.Max(1, _targets.Count);
             _lblReclaimValue.Text = "...";
 
             foreach (var r in _rows)
@@ -1386,7 +1701,7 @@ namespace CleanC
             }
 
             UpdateDriveTelemetry();
-            Log("Refresh dimulai: memindai " + _targets.Count + " kategori...");
+            Log("Refresh Disk " + letter + ": memindai " + _targets.Count + " kategori...");
 
             await Task.Run(() =>
             {
@@ -1396,8 +1711,11 @@ namespace CleanC
                     CleanerEngine.ScanTarget(_targets[idx]);
                     Invoke(new Action(() =>
                     {
-                        _rows[idx].IsScanning = false;
-                        _rows[idx].Invalidate();
+                        if (idx < _rows.Count)
+                        {
+                            _rows[idx].IsScanning = false;
+                            _rows[idx].Invalidate();
+                        }
                         _progress.Value = idx + 1;
                     }));
                 }
@@ -1408,13 +1726,13 @@ namespace CleanC
 
             string banner = null;
             if (_driveError)
-                banner = "Gagal membaca info Disk C. Tekan Refresh (F5) untuk mencoba lagi.";
+                banner = "Gagal membaca info Disk " + letter + ". Tekan Refresh (F5) untuk mencoba lagi.";
             else if (totalFound == 0)
-                banner = "Disk C bersih. Tidak ada cache tersisa untuk dihapus.";
+                banner = "Disk " + letter + " bersih. Tidak ada cache tersisa untuk dihapus.";
 
             SetBusy(false, banner);
             UpdateSelectionSummary();
-            Log("Refresh selesai. Total cache terdeteksi: " + CleanerEngine.FormatBytes(totalFound));
+            Log("Scan Disk " + letter + " selesai. Total terdeteksi: " + CleanerEngine.FormatBytes(totalFound));
         }
 
         private async Task RunCleanAsync()
@@ -1423,7 +1741,8 @@ namespace CleanC
             var selected = _rows.Where(r => r.IsChecked).ToList();
             if (selected.Count == 0) return;
 
-            SetBusy(true, "Membersihkan " + selected.Count + " kategori terpilih...");
+            string letter = _activeDriveRoot.TrimEnd('\\');
+            SetBusy(true, "Membersihkan " + selected.Count + " kategori di Disk " + letter + "...");
             _progress.Value = 0;
             _progress.Maximum = selected.Count;
 
@@ -1431,7 +1750,7 @@ namespace CleanC
             int totalDeleted = 0;
             int totalSkipped = 0;
 
-            Log("Mulai pembersihan (" + selected.Count + " kategori)...");
+            Log("Mulai pembersihan Disk " + letter + " (" + selected.Count + " kategori)...");
 
             await Task.Run(() =>
             {
@@ -1462,8 +1781,8 @@ namespace CleanC
 
             UpdateDriveTelemetry();
             string doneMsg = string.Format(
-                "Selesai: {0} dibebaskan ({1} file dihapus, {2} file aktif dilewati aman).",
-                CleanerEngine.FormatBytes(totalFreed), totalDeleted, totalSkipped);
+                "Disk {0} selesai: {1} dibebaskan ({2} file dihapus, {3} file aktif dilewati aman).",
+                letter, CleanerEngine.FormatBytes(totalFreed), totalDeleted, totalSkipped);
 
             SetBusy(false, doneMsg);
             UpdateSelectionSummary();
@@ -1500,20 +1819,23 @@ namespace CleanC
                               a.Equals("--silent", StringComparison.OrdinalIgnoreCase)))
             {
                 bool silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
-                var targets = CleanerEngine.BuildTargets();
                 long freed = 0;
                 int deleted = 0;
-                foreach (var t in targets.Where(x => x.DefaultChecked))
+                foreach (var d in CleanerEngine.GetAvailableDrives())
                 {
-                    CleanerEngine.ScanTarget(t);
-                    var r = CleanerEngine.CleanTargetItem(t);
-                    freed += r.BytesFreed;
-                    deleted += r.FilesDeleted;
+                    var targets = CleanerEngine.BuildTargetsForDrive(d.Name);
+                    foreach (var t in targets.Where(x => x.DefaultChecked))
+                    {
+                        CleanerEngine.ScanTarget(t);
+                        var r = CleanerEngine.CleanTargetItem(t);
+                        freed += r.BytesFreed;
+                        deleted += r.FilesDeleted;
+                    }
                 }
                 if (!silent)
                 {
                     MessageBox.Show(
-                        string.Format("CleanC selesai.\n\nRuang dibebaskan: {0}\nFile dihapus: {1}",
+                        string.Format("CleanC selesai membersihkan semua drive.\n\nRuang dibebaskan: {0}\nFile dihapus: {1}",
                             CleanerEngine.FormatBytes(freed), deleted),
                         "CleanC Instant Clean",
                         MessageBoxButtons.OK,
