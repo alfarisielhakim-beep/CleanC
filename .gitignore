@@ -1,0 +1,4 @@
+*.user
+*.suo
+*.tmp
+__pycache__/
