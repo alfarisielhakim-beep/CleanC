@@ -316,7 +316,7 @@ namespace CleanC
             var tApps = new CleanTarget
             {
                 Name = "Cache Aplikasi Desktop",
-                Description = "Cache internal VS Code, Discord, dan Spotify",
+                Description = "Cache internal VS Code, Discord, Spotify, dan Steam",
                 DefaultChecked = true
             };
             tApps.Directories.Add(Path.Combine(appData, @"Code\Cache"));
@@ -327,29 +327,52 @@ namespace CleanC
             tApps.Directories.Add(Path.Combine(appData, @"discord\GPUCache"));
             tApps.Directories.Add(Path.Combine(localApp, @"Spotify\Data"));
             tApps.Directories.Add(Path.Combine(localApp, @"Spotify\Storage"));
+            tApps.Directories.Add(Path.Combine(localApp, @"Steam\htmlcache"));
             targets.Add(tApps);
+
+            var tUpdaters = new CleanTarget
+            {
+                Name = "Sisa Installer Updater Aplikasi",
+                Description = "File setup pending di folder *-updater (Electron apps)",
+                DefaultChecked = true
+            };
+            try
+            {
+                foreach (var dir in Directory.GetDirectories(localApp, "*-updater"))
+                {
+                    string pending = Path.Combine(dir, "pending");
+                    if (Directory.Exists(pending)) tUpdaters.Directories.Add(pending);
+                }
+            }
+            catch { }
+            targets.Add(tUpdaters);
 
             var tWinUpd = new CleanTarget
             {
-                Name = "Windows Update & Prefetch",
-                Description = "Sisa paket unduhan Windows Update dan Prefetch (butuh Admin)",
+                Name = "Windows Update, Prefetch & Logs",
+                Description = "Sisa Windows Update, Prefetch, dan Windows\\Logs (butuh Admin)",
                 DefaultChecked = true,
                 NeedsAdmin = true
             };
             tWinUpd.Directories.Add(Path.Combine(winDir, @"SoftwareDistribution\Download"));
             tWinUpd.Directories.Add(Path.Combine(winDir, @"SoftwareDistribution\DeliveryOptimization"));
             tWinUpd.Directories.Add(Path.Combine(winDir, "Prefetch"));
+            tWinUpd.Directories.Add(Path.Combine(winDir, "Logs"));
             targets.Add(tWinUpd);
 
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var tDev = new CleanTarget
             {
                 Name = "Dev Package Cache (Opsional)",
-                Description = "Cache paket npm, pip, dan Yarn",
+                Description = "Cache paket Python (pip, uv), npm, dan Yarn",
                 DefaultChecked = false
             };
+            tDev.Directories.Add(Path.Combine(localApp, @"pip\cache"));
+            tDev.Directories.Add(Path.Combine(userProfile, @".cache\pip"));
+            tDev.Directories.Add(Path.Combine(localApp, @"uv\cache"));
+            tDev.Directories.Add(Path.Combine(userProfile, @".cache\uv"));
             tDev.Directories.Add(Path.Combine(localApp, "npm-cache"));
             tDev.Directories.Add(Path.Combine(appData, "npm-cache"));
-            tDev.Directories.Add(Path.Combine(localApp, @"pip\cache"));
             tDev.Directories.Add(Path.Combine(localApp, @"Yarn\Cache"));
             targets.Add(tDev);
 

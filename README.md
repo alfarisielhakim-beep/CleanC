@@ -15,7 +15,7 @@ Single ~115 KB executable. Zero dependencies. No installer. No registry edits.
 <br />
 
 <a href="https://github.com/alfarisielhakim-beep/CleanC/releases/latest/download/CleanC.exe">
-  <img src="https://img.shields.io/badge/Download%20CleanC.exe%20(v1.1.0)-10b981?style=for-the-badge&logo=windows&logoColor=white" alt="Download CleanC.exe" />
+  <img src="https://img.shields.io/badge/Download%20CleanC.exe%20(v1.2.0)-10b981?style=for-the-badge&logo=windows&logoColor=white" alt="Download CleanC.exe" />
 </a>
 
 [All Releases](https://github.com/alfarisielhakim-beep/CleanC/releases) · [Direct EXE Download](https://github.com/alfarisielhakim-beep/CleanC/releases/latest/download/CleanC.exe) · [Build from Source](#build-from-source)
@@ -55,9 +55,10 @@ Single ~115 KB executable. Zero dependencies. No installer. No registry edits.
 | **DirectX & GPU Shader Cache** | `D3DSCache`, NVIDIA `DXCache`/`GLCache`, AMD `DxCache`/`GLCache` | Checked |
 | **Thumbnail Cache** | Explorer `thumbcache_*.db` | Checked |
 | **Crash Dumps & Error Reports** | `CrashDumps`, Windows Error Reporting (`WER`) | Checked |
-| **Desktop App Cache** | VS Code, Discord, Spotify internal cache | Checked |
-| **Windows Update & Prefetch** | `SoftwareDistribution\Download`, `DeliveryOptimization`, `Prefetch` (Admin) | Checked |
-| **Dev Package Cache** | `npm-cache`, `pip\cache`, `Yarn\Cache` | Optional |
+| **Desktop App Cache** | VS Code, Discord, Spotify, and Steam `htmlcache` | Checked |
+| **App Updater Pending** | Leftover pending installers inside `%LOCALAPPDATA%\*-updater\pending` | Checked |
+| **Windows Update, Prefetch & Logs** | `SoftwareDistribution\Download`, `DeliveryOptimization`, `Prefetch`, `Windows\Logs` (Admin) | Checked |
+| **Dev Package Cache** | Python (`pip`, `uv`), `npm-cache`, `Yarn\Cache` | Optional |
 
 ### Other Drives (`D:`, `E:`, Removable)
 | Category | Targets | Default |
