@@ -1869,7 +1869,27 @@ namespace CleanC
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => ShowFatalError(e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowFatalError(e.ExceptionObject as Exception);
+            try
+            {
+                Application.Run(new MainForm());
+            }
+            catch (Exception ex)
+            {
+                ShowFatalError(ex);
+            }
+        }
+
+        private static void ShowFatalError(Exception ex)
+        {
+            string msg = ex != null ? ex.ToString() : "Unknown error";
+            MessageBox.Show(
+                "CleanC mengalami error saat dijalankan:\n\n" + msg,
+                "CleanC Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
         }
     }
 }

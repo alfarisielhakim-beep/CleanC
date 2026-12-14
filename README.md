@@ -15,10 +15,12 @@ Single ~115 KB executable. Zero dependencies. No installer. No registry edits.
 <br />
 
 <a href="https://github.com/alfarisielhakim-beep/CleanC/releases/latest/download/CleanC.exe">
-  <img src="https://img.shields.io/badge/Download%20CleanC.exe%20(v1.2.0)-10b981?style=for-the-badge&logo=windows&logoColor=white" alt="Download CleanC.exe" />
+  <img src="https://img.shields.io/badge/Download%20CleanC.exe%20(v1.2.1)-10b981?style=for-the-badge&logo=windows&logoColor=white" alt="Download CleanC.exe" />
 </a>
 
-[All Releases](https://github.com/alfarisielhakim-beep/CleanC/releases) · [Direct EXE Download](https://github.com/alfarisielhakim-beep/CleanC/releases/latest/download/CleanC.exe) · [Build from Source](#build-from-source)
+[All Releases](https://github.com/alfarisielhakim-beep/CleanC/releases) · [Direct EXE Download](https://github.com/alfarisielhakim-beep/CleanC/releases/latest/download/CleanC.exe) · [Portable ZIP](https://github.com/alfarisielhakim-beep/CleanC/releases/latest/download/CleanC-portable.zip) · [Build from Source](#build-from-source)
+
+> **Catatan Windows SmartScreen:** Karena aplikasi ini portable & belum memiliki sertifikat berbayar, jika muncul *"Windows protected your PC"*, klik **More info -> Run anyway**, atau klik kanan `CleanC.exe` -> **Properties** -> centang **Unblock**.
 
 </div>
 
